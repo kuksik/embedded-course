@@ -6,4 +6,7 @@ typedef struct {
     int duty;
     int failsafe;
     int missed;
+    int heap_free_kb;
+    int heap_min_kb;
+    int heap_largest_kb;
 } state_t;

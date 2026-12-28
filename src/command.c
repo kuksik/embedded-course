@@ -44,7 +44,7 @@ void command_poll(void)
 
     while ((n = recv(sock, buf, sizeof(buf) - 1, MSG_DONTWAIT)) > 0) {
         buf[n] = '\0';
-        printf("cmd: [%s]\n", buf);     // debug: show every packet
+        // printf("cmd: [%s]\n", buf);     // debug: show every packet
 
         if (strcmp(buf, "HB") == 0) {
             last_hb_us = esp_timer_get_time();

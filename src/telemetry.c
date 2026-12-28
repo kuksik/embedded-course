@@ -33,10 +33,12 @@ void telemetry_send(const state_t *s)
         return;
     }
 
-    char msg[160];
+    char msg[220];
     int len = snprintf(msg, sizeof(msg),
-        "{\"seq\":%" PRIu32 ",\"ms\":%" PRIu32 ",\"pot_mv\":%d,\"pot_raw\":%d,\"led\":%d,\"failsafe\":%d,\"missed\":%d}",
-        n, (uint32_t)(esp_timer_get_time() / 1000), s->pot_mv, s->pot_raw, s->duty, s->failsafe, s->missed);
+        "{\"seq\":%" PRIu32 ",\"ms\":%" PRIu32 ",\"pot_mv\":%d,\"pot_raw\":%d,\"led\":%d,\"failsafe\":%d,\"missed\":%d,"
+        "\"heap_free\":%d,\"heap_min\":%d,\"heap_largest\":%d}",
+        n, (uint32_t)(esp_timer_get_time() / 1000), s->pot_mv, s->pot_raw, s->duty, s->failsafe, s->missed,
+        s->heap_free_kb, s->heap_min_kb, s->heap_largest_kb);
 
     // Never block the control loop: if the packet can't be sent now, drop it
     sendto(sock, msg, len, MSG_DONTWAIT,

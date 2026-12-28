@@ -1,3 +1,6 @@
+// #include "driver/gpio.h"|
+#include "baro.h"
+#include "mem.h"
 #include "wifi.h" 
 #include "telemetry.h"
 #include "command.h"
@@ -111,6 +114,7 @@ static void telemetry_task(void *arg)
     state_t s;
     while (1) {
         xQueueReceive(state_queue, &s, portMAX_DELAY);   // sleep until data arrives
+        mem_get_heap(&s.heap_free_kb, &s.heap_min_kb, &s.heap_largest_kb);
         telemetry_send(&s);
         vTaskDelay(pdMS_TO_TICKS(100));
     }
@@ -119,7 +123,9 @@ static void telemetry_task(void *arg)
 // we write app_main, and ESP-IDF calls it after the board boots
 void app_main(void)
 {
+    mem_print_chip();
     led_init();
+    baro_init();
 
     adc_oneshot_unit_init_cfg_t unit = { .unit_id = ADC_UNIT_1 };
     ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit, &adc));
