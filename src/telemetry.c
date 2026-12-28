@@ -1,0 +1,44 @@
+#include <stdio.h>
+#include <inttypes.h>
+#include "lwip/sockets.h"
+#include "esp_timer.h"
+#include "telemetry.h"
+#include "wifi.h"
+#include "secrets.h"
+
+#define TELEMETRY_PORT 5005
+
+static int sock = -1;
+static struct sockaddr_in ground;
+
+void telemetry_init(void)
+{
+    printf("telemetry_init \n");
+    sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock < 0) {
+        printf("telemetry: socket error\n");
+    }
+    ground.sin_family = AF_INET;
+    ground.sin_port = htons(TELEMETRY_PORT);
+    ground.sin_addr.s_addr = inet_addr(GROUND_IP);
+}
+
+void telemetry_send(int pot_raw, int pot_mv, int duty, int failsafe)
+{
+    static uint32_t seq = 0;
+    // Count every packet, even unsent ones, so the ground station sees the gap
+    uint32_t n = seq++;
+
+    if (sock < 0 || !wifi_is_connected()) {
+        return;
+    }
+
+    char msg[128];
+    int len = snprintf(msg, sizeof(msg),
+        "{\"seq\":%" PRIu32 ",\"ms\":%" PRIu32 ",\"pot_mv\":%d,\"pot_raw\":%d,\"led\":%d,\"failsafe\":%d}",
+        n, (uint32_t)(esp_timer_get_time() / 1000), pot_mv, pot_raw, duty, failsafe);
+
+    // Never block the control loop: if the packet can't be sent now, drop it
+    sendto(sock, msg, len, MSG_DONTWAIT,
+           (struct sockaddr *)&ground, sizeof(ground));
+}

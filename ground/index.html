@@ -1,0 +1,55 @@
+<!doctype html><html lang="uk"><meta charset="utf-8"><title>Наземка</title>
+<style>body{font:16px system-ui;max-width:760px;margin:32px auto;padding:0 16px;background:#11161c;color:#e4e9ee}
+#s{font-size:22px;font-weight:600}canvas{width:100%;height:220px;background:#1a222b;margin:16px 0}
+button{font:inherit;padding:8px 16px;margin-right:8px}</style>
+<div id="s">Чекаю на борт…</div><canvas id="c" width="760" height="220"></canvas>
+<button onclick="led(1)">LED увімк.</button><button onclick="led(0)">LED вимк.</button><pre id="d"></pre>
+<script>
+    const $ = id => document.getElementById(id);
+    const pts = [];
+    let last = 0;
+
+    const RAW_TO_MV = 3100 / 4095;   // same factor as on the board
+
+    const led = v => fetch('/led/' + v, { method: 'POST' });
+
+    function drawLine(g, key, color, width) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    pts.forEach((p, i) => g.lineTo(i * 3.8, 212 - p[key] / 3300 * 204));
+    g.stroke();
+    }
+
+    new EventSource('/events').onmessage = e => {
+    const t = JSON.parse(e.data);
+    last = Date.now();
+
+    pts.push({ filtered: t.pot_mv, raw: t.pot_raw * RAW_TO_MV });
+    if (pts.length > 200) pts.shift();
+
+    $('s').textContent = t.failsafe ? 'FAILSAFE на борту' : 'Зв’язок є';
+    $('d').textContent =
+        `фільтр ${t.pot_mv} мВ\n` +
+        `сире   ${Math.round(t.pot_raw * RAW_TO_MV)} мВ (raw ${t.pot_raw})\n` +
+        `LED ${t.led}\nпакет ${t.seq}, втрачено ${t.lost}\nборт ${t.board}`;
+
+    const g = $('c').getContext('2d');
+    g.clearRect(0, 0, 760, 220);
+    drawLine(g, 'raw', '#f0a050', 1);        // raw below, orange
+    drawLine(g, 'filtered', '#5ec8a0', 2);   // filtered on top, green
+    };
+
+    setInterval(() => {
+    if (last && Date.now() - last > 1000) $('s').textContent = 'Зв’язок втрачено';
+    }, 250);
+    // const $=id=>document.getElementById(id),pts=[];let last=0;
+    // const led=v=>fetch('/led/'+v,{method:'POST'});
+    // new EventSource('/events').onmessage=e=>{const t=JSON.parse(e.data);last=Date.now();
+    // pts.push(t.pot_mv);if(pts.length>200)pts.shift();
+    // $('s').textContent=t.failsafe?'FAILSAFE on board':'Link is up';
+    // $('d').textContent=`potentiometer ${t.pot_mv} mV\nLED ${t.led}\npacket ${t.seq}, lost ${t.lost}\nboard ${t.board}`;
+    // const g=$('c').getContext('2d');g.clearRect(0,0,760,220);g.strokeStyle='#5ec8a0';g.lineWidth=2;g.beginPath();
+    // pts.forEach((v,i)=>g.lineTo(i*3.8,212-v/3300*204));g.stroke()};
+    // setInterval(()=>{if(last&&Date.now()-last>1000)$('s').textContent='Link lost'},250);
+</script></html>
