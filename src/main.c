@@ -4,14 +4,21 @@
 #include <stdio.h>                  // [C] gives printf
 #include "freertos/FreeRTOS.h"      // [RTOS] FreeRTOS base, include first
 #include "freertos/task.h"          // [RTOS] gives vTaskDelay
+#include "freertos/queue.h"
 #include "driver/ledc.h"            // [IDF] hardware PWM control (LEDC)
 #include "esp_adc/adc_oneshot.h"    // [IDF] single-shot ADC reads
 #include "esp_err.h"                // [IDF] error codes and ESP_ERROR_CHECK
+#include "state.h"
 #include <stdbool.h>
 
 #define PIN_LED 5                   // [ours] LED on GPIO5
 #define POT_CH  ADC_CHANNEL_3       // [ours] potentiometer channel: channel 3 = GPIO4
 #define DUTY_MAX 1023
+#define CONTROL_PERIOD_MS 20
+#define FILTER_TAU_MS     450.0f
+
+static adc_oneshot_unit_handle_t adc;
+static QueueHandle_t state_queue;
 
 // [ours] configures PWM for the LED, once
 static void led_init(void)
@@ -47,72 +54,92 @@ static void led_set(uint32_t duty)
     ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
 }
 
-// we write app_main, and ESP-IDF calls it after the board boots
-void app_main(void)
+
+static void control_task(void *arg)
 {
-    printf("app_main 0 \n");
-    led_init();                                 // [ours] set up PWM
-    printf("app_main 1 \n");
-    wifi_start();                  // in app_main, right after led_init()
-    printf("app_main 2 \n");
-    telemetry_init();
-    printf("app_main 3 \n");
-    command_init();
-
-    adc_oneshot_unit_handle_t adc;              // [IDF] type: ADC handle, empty for now
-    adc_oneshot_unit_init_cfg_t unit = {        // [IDF] type: which ADC to create
-        .unit_id = ADC_UNIT_1                   // the first one, since the second interferes with Wi-Fi
-    };
-    // adc_oneshot_new_unit [IDF]: creates the ADC and puts the handle into adc
-    ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit, &adc));
-
-    adc_oneshot_chan_cfg_t chan = {             // [IDF] type: ADC channel settings
-        .atten = ADC_ATTEN_DB_12,               // attenuation, to measure up to almost 3.3V
-        .bitwidth = ADC_BITWIDTH_12,            // result is 12 bits: 0..4095
-    };
-    // adc_oneshot_config_channel [IDF]: applies the settings to channel 3
-    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, POT_CH, &chan));
-
-    int tick = 0;
+    int missed = 0;
+    // Alpha depends on the period, so derive it from the time constant
+    const float alpha = CONTROL_PERIOD_MS / (FILTER_TAU_MS + CONTROL_PERIOD_MS);
     float filtered = 0;
     bool first = true;
+    int raw = 0;
+    int tick = 0;
+    TickType_t last_wake = xTaskGetTickCount();
 
-    while (1) {                                 // endless main loop
+    while (1) {
         tick++;
         command_poll();
 
-        int raw = 0;                            // the measurement result will go here
-        // adc_oneshot_read [IDF]: takes one measurement and writes it into raw
-        ESP_ERROR_CHECK(adc_oneshot_read(adc, POT_CH, &raw));
-        // printf("raw %d, diff %.1f\n", raw, 0.1f * (raw - filtered));
-        if (first) {
-            filtered = raw;     // start from the real value, not from 0
+        // On a read error keep the previous value instead of rebooting
+        esp_err_t err = adc_oneshot_read(adc, POT_CH, &raw);
+        if (err != ESP_OK) {
+            printf("ADC: %s\n", esp_err_to_name(err));
+        } else if (first) {
+            filtered = raw;
             first = false;
         } else {
-            filtered += 0.1f * (raw - filtered);
+            filtered += alpha * (raw - filtered);
         }
 
         bool failsafe = !command_link_ok();
         int duty = 0;
-
         if (failsafe) {
-            duty = (tick / 2) % 2 ? DUTY_MAX : 0;   // fast blink, 5 Hz
+            duty = (tick / 5) % 2 ? DUTY_MAX : 0;   // 5 Hz blink
         } else if (command_led_enabled()) {
             duty = (int)filtered / 4;
         }
+        led_set(duty);
 
-        led_set(duty);                    // [ours] 0..4095 -> 0..1023, into brightness
-        // printf("filtered %.1f\n", filtered);                // [C] prints the number to the monitor
-        // printf("raw %d  filtered %.1f  wifi %d\n", raw, filtered, wifi_is_connected());
+        state_t s = {
+            .pot_mv = (int)(filtered * 3100 / 4095),
+            .pot_raw = raw,
+            .duty = duty,
+            .failsafe = failsafe,
+            .missed = missed,
+        };
+        xQueueOverwrite(state_queue, &s);   // replace the old state, never block
 
-        // Loop runs at 20 Hz, telemetry at 10 Hz
-        if (++tick % 2 == 0) {
-            telemetry_send(raw, (int)(filtered * 3100 / 4095), duty, failsafe);
+        // Fixed rate: the time spent above does not shift the period
+        if (xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CONTROL_PERIOD_MS)) == pdFALSE) {
+            missed++;
         }
-
-        // vTaskDelay [RTOS]: puts the task to sleep for the given number of ticks
-        // pdMS_TO_TICKS [RTOS]: macro that converts milliseconds to ticks
-        vTaskDelay(pdMS_TO_TICKS(50));
-
     }
+}
+
+static void telemetry_task(void *arg)
+{
+    state_t s;
+    while (1) {
+        xQueueReceive(state_queue, &s, portMAX_DELAY);   // sleep until data arrives
+        telemetry_send(&s);
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+// we write app_main, and ESP-IDF calls it after the board boots
+void app_main(void)
+{
+    led_init();
+
+    adc_oneshot_unit_init_cfg_t unit = { .unit_id = ADC_UNIT_1 };
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit, &adc));
+    adc_oneshot_chan_cfg_t chan = {
+        .atten = ADC_ATTEN_DB_12,
+        .bitwidth = ADC_BITWIDTH_12,
+    };
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, POT_CH, &chan));
+
+    wifi_start();
+    telemetry_init();
+    command_init();
+
+    state_queue = xQueueCreate(1, sizeof(state_t));
+    configASSERT(state_queue);
+
+    // name, stack in bytes, argument, priority, handle, core
+    BaseType_t control_created = xTaskCreatePinnedToCore(control_task, "control", 4096, NULL, 10, NULL, 1);
+    configASSERT(control_created == pdPASS);   // stop at startup if the task was not created
+
+    BaseType_t telemetry_created = xTaskCreatePinnedToCore(telemetry_task, "telemetry", 4096, NULL, 5, NULL, 0);
+    configASSERT(telemetry_created == pdPASS);
 }

@@ -32,7 +32,8 @@ button{font:inherit;padding:8px 16px;margin-right:8px}</style>
     $('d').textContent =
         `фільтр ${t.pot_mv} мВ\n` +
         `сире   ${Math.round(t.pot_raw * RAW_TO_MV)} мВ (raw ${t.pot_raw})\n` +
-        `LED ${t.led}\nпакет ${t.seq}, втрачено ${t.lost}\nборт ${t.board}`;
+        `LED ${t.led}\nпакет ${t.seq}, втрачено ${t.lost}\nборт ${t.board}\n` +
+        `пропущено кроків ${t.missed}`;
 
     const g = $('c').getContext('2d');
     g.clearRect(0, 0, 760, 220);

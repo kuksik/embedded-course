@@ -23,7 +23,7 @@ void telemetry_init(void)
     ground.sin_addr.s_addr = inet_addr(GROUND_IP);
 }
 
-void telemetry_send(int pot_raw, int pot_mv, int duty, int failsafe)
+void telemetry_send(const state_t *s)
 {
     static uint32_t seq = 0;
     // Count every packet, even unsent ones, so the ground station sees the gap
@@ -33,10 +33,10 @@ void telemetry_send(int pot_raw, int pot_mv, int duty, int failsafe)
         return;
     }
 
-    char msg[128];
+    char msg[160];
     int len = snprintf(msg, sizeof(msg),
-        "{\"seq\":%" PRIu32 ",\"ms\":%" PRIu32 ",\"pot_mv\":%d,\"pot_raw\":%d,\"led\":%d,\"failsafe\":%d}",
-        n, (uint32_t)(esp_timer_get_time() / 1000), pot_mv, pot_raw, duty, failsafe);
+        "{\"seq\":%" PRIu32 ",\"ms\":%" PRIu32 ",\"pot_mv\":%d,\"pot_raw\":%d,\"led\":%d,\"failsafe\":%d,\"missed\":%d}",
+        n, (uint32_t)(esp_timer_get_time() / 1000), s->pot_mv, s->pot_raw, s->duty, s->failsafe, s->missed);
 
     // Never block the control loop: if the packet can't be sent now, drop it
     sendto(sock, msg, len, MSG_DONTWAIT,

@@ -1,4 +1,5 @@
 #pragma once
+#include "state.h"
 
 void telemetry_init(void);
-void telemetry_send(int pot_raw, int pot_mv, int duty, int failsafe);
+void telemetry_send(const state_t *s);
