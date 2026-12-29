@@ -23,7 +23,7 @@ void telemetry_init(void)
     ground.sin_addr.s_addr = inet_addr(GROUND_IP);
 }
 
-void telemetry_send(const state_t *s)
+void telemetry_send(const state_t *s, const baro_t *b)
 {
     static uint32_t seq = 0;
     // Count every packet, even unsent ones, so the ground station sees the gap
@@ -33,12 +33,17 @@ void telemetry_send(const state_t *s)
         return;
     }
 
-    char msg[220];
+    char alt[16] = "null";           // JSON null: no valid data
+    if (b->valid) {
+        snprintf(alt, sizeof(alt), "%.2f", b->alt_m);
+    }
+
+    char msg[192];
     int len = snprintf(msg, sizeof(msg),
         "{\"seq\":%" PRIu32 ",\"ms\":%" PRIu32 ",\"pot_mv\":%d,\"pot_raw\":%d,\"led\":%d,\"failsafe\":%d,\"missed\":%d,"
-        "\"heap_free\":%d,\"heap_min\":%d,\"heap_largest\":%d}",
+        "\"heap_free\":%d,\"heap_min\":%d,\"heap_largest\":%d,\"alt\":%s}",
         n, (uint32_t)(esp_timer_get_time() / 1000), s->pot_mv, s->pot_raw, s->duty, s->failsafe, s->missed,
-        s->heap_free_kb, s->heap_min_kb, s->heap_largest_kb);
+        s->heap_free_kb, s->heap_min_kb, s->heap_largest_kb, alt);
 
     // Never block the control loop: if the packet can't be sent now, drop it
     sendto(sock, msg, len, MSG_DONTWAIT,

@@ -1,4 +1,5 @@
 // #include "driver/gpio.h"|
+#include "esp_timer.h"
 #include "baro.h"
 #include "mem.h"
 #include "wifi.h" 
@@ -22,6 +23,7 @@
 
 static adc_oneshot_unit_handle_t adc;
 static QueueHandle_t state_queue;
+static QueueHandle_t baro_queue;
 
 // [ours] configures PWM for the LED, once
 static void led_init(void)
@@ -115,7 +117,12 @@ static void telemetry_task(void *arg)
     while (1) {
         xQueueReceive(state_queue, &s, portMAX_DELAY);   // sleep until data arrives
         mem_get_heap(&s.heap_free_kb, &s.heap_min_kb, &s.heap_largest_kb);
-        telemetry_send(&s);
+        baro_t b = { 0 };
+        xQueuePeek(baro_queue, &b, 0);   // copy without removing, never wait
+        if (esp_timer_get_time() - b.time_us > 500 * 1000) {
+           b.valid = false;
+        }
+        telemetry_send(&s, &b);
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
@@ -125,7 +132,6 @@ void app_main(void)
 {
     mem_print_chip();
     led_init();
-    baro_init();
 
     adc_oneshot_unit_init_cfg_t unit = { .unit_id = ADC_UNIT_1 };
     ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit, &adc));
@@ -142,10 +148,18 @@ void app_main(void)
     state_queue = xQueueCreate(1, sizeof(state_t));
     configASSERT(state_queue);
 
+    baro_queue = xQueueCreate(1, sizeof(baro_t));
+    configASSERT(baro_queue);
+
     // name, stack in bytes, argument, priority, handle, core
     BaseType_t control_created = xTaskCreatePinnedToCore(control_task, "control", 4096, NULL, 10, NULL, 1);
     configASSERT(control_created == pdPASS);   // stop at startup if the task was not created
 
     BaseType_t telemetry_created = xTaskCreatePinnedToCore(telemetry_task, "telemetry", 4096, NULL, 5, NULL, 0);
     configASSERT(telemetry_created == pdPASS);
+
+    if (baro_init()) {
+        BaseType_t baro_created = xTaskCreatePinnedToCore(baro_task, "baro", 4096, baro_queue, 4, NULL, 0);
+        configASSERT(baro_created == pdPASS);
+    }
 }

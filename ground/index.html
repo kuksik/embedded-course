@@ -3,10 +3,12 @@
 #s{font-size:22px;font-weight:600}canvas{width:100%;height:220px;background:#1a222b;margin:16px 0}
 button{font:inherit;padding:8px 16px;margin-right:8px}</style>
 <div id="s">Чекаю на борт…</div><canvas id="c" width="760" height="220"></canvas>
+<canvas id="a" width="760" height="220"></canvas>
 <button onclick="led(1)">LED увімк.</button><button onclick="led(0)">LED вимк.</button><pre id="d"></pre>
 <script>
     const $ = id => document.getElementById(id);
     const pts = [];
+    const alts = [];
     let last = 0;
 
     const RAW_TO_MV = 3100 / 4095;   // same factor as on the board
@@ -18,6 +20,24 @@ button{font:inherit;padding:8px 16px;margin-right:8px}</style>
     g.lineWidth = width;
     g.beginPath();
     pts.forEach((p, i) => g.lineTo(i * 3.8, 212 - p[key] / 3300 * 204));
+    g.stroke();
+    }
+
+    function drawAlt() {
+    const g = $('a').getContext('2d');
+    g.clearRect(0, 0, 760, 220);
+    const y = m => 110 - m * 35;               // scale: about -3..+3 m
+    g.fillStyle = '#8899a6';
+    for (let m = -3; m <= 3; m++) {
+        g.fillRect(0, y(m), 760, m === 0 ? 1 : 0.3);
+        g.fillText(m + ' м', 4, y(m) - 3);
+    }
+    g.strokeStyle = '#6fb1ff';
+    g.lineWidth = 2;
+    g.beginPath();
+    alts.forEach((m, i) => {
+        if (m !== null && m !== undefined) g.lineTo(i * 3.8, y(m));
+    });
     g.stroke();
     }
 
@@ -40,6 +60,10 @@ button{font:inherit;padding:8px 16px;margin-right:8px}</style>
     g.clearRect(0, 0, 760, 220);
     drawLine(g, 'raw', '#f0a050', 1);        // raw below, orange
     drawLine(g, 'filtered', '#5ec8a0', 2);   // filtered on top, green
+
+    alts.push(t.alt);
+    if (alts.length > 200) alts.shift();
+    drawAlt();
     };
 
     setInterval(() => {
