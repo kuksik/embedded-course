@@ -54,7 +54,8 @@ button{font:inherit;padding:8px 16px;margin-right:8px}</style>
         `сире   ${Math.round(t.pot_raw * RAW_TO_MV)} мВ (raw ${t.pot_raw})\n` +
         `LED ${t.led}\nпакет ${t.seq}, втрачено ${t.lost}\nборт ${t.board}\n` +
         `пропущено кроків ${t.missed}\n` +
-        `память вільно ${t.heap_free} КБ, мін ${t.heap_min} КБ, макс блок ${t.heap_largest} КБ`;
+        `память вільно ${t.heap_free} КБ, мін ${t.heap_min} КБ, макс блок ${t.heap_largest} КБ\n` +
+        `тиск ${t.press} Па, темп ${t.temp} C, вологість ${t.hum} %`;
 
     const g = $('c').getContext('2d');
     g.clearRect(0, 0, 760, 220);
